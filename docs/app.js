@@ -2,6 +2,7 @@
 const cards = [...document.querySelectorAll('#examples article')];
 const ui = Object.fromEntries(['kind','category','language','search','tags','definitions','comparison','count'].map(id => [id,document.getElementById(id)]));
 const languages = {san:'Sanskrit',hin:'Hindi',kan:'Kannada',mar:'Marathi',ben:'Bengali',mal:'Malayalam'};
+const kindNames={dependency:'Dependency',morphology:'Morphology',sentence_meaning:'Sentence meaning',sentence_structure:'Sentence structure',voice:'Voice',token:'Token types'};
 const registry = new Map();
 function key(kind, category, tag) { return JSON.stringify([kind, category, tag]); }
 for (const card of cards) {
@@ -12,12 +13,14 @@ for (const card of cards) {
 }
 for (const row of document.querySelectorAll('#catalog-source tbody tr')) {
   const [id,category,tag,title,description] = [...row.cells].map(cell=>cell.textContent);
-  const entryKey=key('morphology',category,tag);
-  if (!registry.has(entryKey)) registry.set(entryKey,{id:entryKey,kind:'morphology',category,tag,title,description,cards:[]});
-  else registry.get(entryKey).description=description;
+  const kind=row.dataset.kind || 'morphology';
+  const entryKey=key(kind,category,tag);
+  if (!registry.has(entryKey)) registry.set(entryKey,{id:entryKey,kind,category,tag,title,description,code:row.dataset.code||'',cards:[]});
+  else {registry.get(entryKey).description=description;registry.get(entryKey).code=row.dataset.code||'';}
 }
 const entries=[...registry.values()];
-const selections={dependency:new Set(),morphology:new Set()};
+ui.kind.value='dependency';
+const selections=Object.fromEntries(Object.keys(kindNames).map(kind=>[kind,new Set()]));
 let selected=selections[ui.kind.value];
 function activateTagset(kind) {
   ui.kind.value=kind;
@@ -35,7 +38,7 @@ function chooseTags() {
   ui.tags.replaceChildren();
   const query=ui.search.value.trim().toLocaleLowerCase();
   for (const entry of candidates) {
-    if(query && !`${entry.tag} ${entry.title}`.toLocaleLowerCase().includes(query)) continue;
+    if(query && !`${entry.tag} ${entry.title} ${entry.code||''}`.toLocaleLowerCase().includes(query)) continue;
     const label=document.createElement('label');label.className='tag-option';
     const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=selected.has(entry.id);
     checkbox.addEventListener('change',()=>{if(checkbox.checked)selected.add(entry.id);else selected.delete(entry.id);render();});
@@ -67,20 +70,20 @@ function render() {
   if(!chosen.length) {ui.count.textContent='Select one or more tags above.';return;}
   const table=document.createElement('table'); table.className='comparison';
   const thead=table.createTHead(); const heading=thead.insertRow(); heading.append(cell('th','Language'));
-  chosen.forEach(e=>{const th=cell('th',e.tag);th.append(cell('small',`${e.kind==='morphology'?'Morphology':'Dependency'} · ${e.category}`));heading.append(th);});
+  chosen.forEach(e=>{const th=cell('th',e.tag);th.append(cell('small',`${kindNames[e.kind]} · ${e.category}`));heading.append(th);});
   const tbody=table.createTBody(); let exampleCount=0;
   for(const [code,name] of Object.entries(languages)) {
     if(ui.language.value && ui.language.value!==code) continue;
     const row=tbody.insertRow(); row.append(cell('th',name));
     for(const entry of chosen) {
       const td=row.insertCell(); const records=entry.cards.filter(c=>c.dataset.language===code);
-      if(!records.length) td.append(cell('p','No example available.'));
+      if(!records.length) td.append(cell('p','N/A'));
       for(const original of records) {
         const clone=original.cloneNode(true); clone.removeAttribute('id');
         clone.querySelectorAll('[id]').forEach(e=>e.removeAttribute('id'));
         clone.querySelector('.eyebrow')?.remove();clone.querySelector('h2')?.remove();clone.querySelector('.tag')?.remove();
         td.append(clone);
-        if(original.querySelector('.sentence').textContent!=='No example supplied') exampleCount++;
+        if(original.dataset.hasExample==='true') exampleCount++;
       }
     }
   }
@@ -98,7 +101,7 @@ function showView(view) {
 function renderAllTags() {
   const query=document.getElementById('list-search').value.trim().toLocaleLowerCase();
   const kind=document.getElementById('list-kind').value;
-  const matching=entries.filter(e=>(!kind||e.kind===kind)&&(!query||`${e.category} ${e.tag} ${e.title} ${e.description}`.toLocaleLowerCase().includes(query)))
+  const matching=entries.filter(e=>(!kind||e.kind===kind)&&(!query||`${e.category} ${e.tag} ${e.title} ${e.description} ${e.code||''}`.toLocaleLowerCase().includes(query)))
     .sort((a,b)=>a.kind.localeCompare(b.kind)||a.category.localeCompare(b.category)||a.tag.localeCompare(b.tag));
   const table=document.createElement('table');table.className='tag-list';
   const heading=table.createTHead().insertRow();
@@ -106,8 +109,17 @@ function renderAllTags() {
   const body=table.createTBody();
   for(const entry of matching) {
     const row=body.insertRow();
-    row.append(cell('td',entry.kind==='dependency'?'Dependency':'Morphology'),cell('td',entry.category),cell('td',entry.tag),cell('td',entry.title===entry.tag?'—':entry.title),cell('td',entry.description||'—'));
-    const action=row.insertCell();const button=cell('button','Add to comparison');button.type='button';button.className='list-compare';
+    row.append(cell('td',kindNames[entry.kind]),cell('td',entry.category),cell('td',entry.tag),cell('td',entry.title===entry.tag?'—':entry.title),cell('td',entry.description||'—'));
+    if(entry.code) row.cells[2].append(cell('small',entry.code));
+    const action=row.insertCell();const button=cell('button','');button.type='button';button.className='list-compare';
+    button.setAttribute('aria-label',`View ${entry.tag} examples and add to comparison`);
+    button.title='View examples and add to comparison';
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');
+    const outline=document.createElementNS(svg.namespaceURI,'path');outline.setAttribute('d','M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z');
+    const pupil=document.createElementNS(svg.namespaceURI,'circle');pupil.setAttribute('cx','12');pupil.setAttribute('cy','12');pupil.setAttribute('r','3');
+    svg.append(outline,pupil);button.append(svg,document.createTextNode('View'));
     button.addEventListener('click',()=>{
       activateTagset(entry.kind);selected.add(entry.id);categories();ui.category.value=entry.category;ui.search.value='';chooseTags();showView('compare');
     });action.append(button);
@@ -134,7 +146,7 @@ ui.category.addEventListener('change',()=>{ui.search.value='';chooseTags();});
 ui.language.addEventListener('change',render);
 ui.search.addEventListener('input',()=>chooseTags());
 window.addEventListener('hashchange',revealHash);
-for(const kind of ['dependency','morphology']) {
+for(const kind of Object.keys(kindNames)) {
   const initial=entries.find(e=>e.kind===kind);
   if(initial)selections[kind].add(initial.id);
 }
